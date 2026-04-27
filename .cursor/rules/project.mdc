@@ -1,0 +1,134 @@
+---
+description: 
+globs: 
+alwaysApply: true
+---
+# Project Brief: Slate 
+
+## 1. Project Overview & Mission
+
+**To the AI Agent:** Welcome to **Project Slate**. Your primary mission is to act as our lead engineer and build the foundational codebase for this new SaaS application.
+
+**What is Slate?**
+Slate is a web application designed to eliminate the anxiety and inefficiency from the proposal process for high-value freelancers and small creative agencies. It transforms proposal creation from a clunky, fragmented chore into a calm, confident, and strategic experience.
+
+**Target User:** "Fran," a 28-year-old freelance brand strategist. She's excellent at her creative work but feels disorganized in her business operations.
+
+**Core Vibe:**
+* **Calm Command Center:** The UI is clean, quiet, and intuitive.
+* **Effortless Professionalism:** The design is so elegant that any content created within it automatically looks high-end, boosting user confidence.
+* **Frictionless Flow:** The application anticipates user needs and removes all unnecessary steps.
+
+---
+
+## 2. Core Architecture & Tech Stack
+
+This project uses a modern, type-safe, and server-centric stack. Adhere strictly to these choices.
+
+* **Framework:** Next.js 14+ (App Router)
+* **Language:** TypeScript (strict mode)
+* **Backend & DB:** **Supabase** (Used directly via `supabase-js` and `@supabase/ssr` for Auth, Database, and Storage). **Do not use Prisma.**
+* **API Layer:** **tRPC** for end-to-end type-safe APIs.
+* **UI Components:** **shadcn/ui**. All UI elements must be built using this library.
+* **Styling:** Tailwind CSS.
+* **Internationalization (i18n):** **next-intl** using a **cookie-based strategy**.
+* **Editor:** **Yoopta-Editor**.
+
+---
+
+## 3. Key Architectural Decisions
+
+Please implement the following architectural patterns:
+
+### **A. Internationalization (i18n)**
+* **Strategy:** The user's preferred language will be stored in a cookie (`NEXT_LOCALE`). URLs will be clean and will **not** contain locale codes (e.g., `/dashboard`).
+* **`middleware.ts`:** Create this file to handle locale detection. It should check for the cookie first, then fall back to the `Accept-Language` header, and finally to a default locale (`en`).
+* **`LanguageSwitcher` Component:** Create a client component that sets the `NEXT_LOCALE` cookie and refreshes the route. This component will be placed in the user menu.
+* **Data Content:** Only the application UI is translatable. User-generated content (like proposal titles) is monolingual per entry.
+
+### **B. Database Schema (Supabase SQL)**
+Use the following SQL to set up the database tables. Implement robust Row-Level Security (RLS) for multi-tenancy.
+
+```sql
+-- Create Clients Table
+CREATE TABLE clients (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+    name TEXT NOT NULL,
+    email TEXT,
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL
+);
+
+-- Create Proposals Table
+CREATE TABLE proposals (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    author_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+    client_id UUID REFERENCES clients(id) ON DELETE SET NULL,
+    title TEXT NOT NULL,
+    content JSONB, -- For Yoopta-Editor's structured state
+    status TEXT DEFAULT 'draft' NOT NULL, -- e.g., draft, sent, viewed, accepted
+    amount DECIMAL(10, 2),
+    created_at TIMESTAMPTZ DEFAULT now() NOT NULL
+);
+-- Enable RLS for all tables
+ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
+ALTER TABLE proposals ENABLE ROW LEVEL SECURITY;
+
+-- Create RLS policies to ensure users can only access their own data
+CREATE POLICY "Users can manage their own clients" ON clients FOR ALL USING (auth.uid() = owner_id);
+CREATE POLICY "Users can manage their own proposals" ON proposals FOR ALL USING (auth.uid() = author_id);
+```
+
+### **C. tRPC API Layer**
+* Set up the standard tRPC App Router configuration.
+* Create a `proposalRouter` and a `clientRouter`.
+* All procedures that access or mutate data must be `protectedProcedure`s, ensuring the user is authenticated.
+* Procedures should make direct, type-safe calls to the Supabase client.
+
+---
+
+## 4. File Generation & Implementation Plan
+
+Please generate the following files and directories with the specified content and logic.
+
+
+### **File: `/app/layout.tsx`**
+* This is the root layout. Set up the main `<html>` and `<body>` tags.
+* Include the tRPC Provider and other global providers here.
+* Use the "Inter" font from `next/font/google`.
+
+### **Directory: `/app/(app)/`**
+This directory group will contain all the protected pages of the application.
+
+**File: `/app/(app)/layout.tsx` (Main App Layout)**
+* **Description:** The main shell for the authenticated app experience.
+* **Implementation:**
+    * Create a two-column layout: a fixed 240px left sidebar and a main content area.
+    * **Sidebar:** Use `<aside>`. It must contain:
+        1.  A "Slate" logo.
+        2.  A primary `shadcn/ui` `Button` for `+ New Proposal`.
+        3.  A `<nav>` list with links to "Dashboard", "Clients", and "Templates", each with a `lucide-react` icon.
+        4.  At the bottom, a user menu `DropdownMenu` containing the `LanguageSwitcher` client component, a link to Settings, and a Logout button.
+    * **Main Content:** Use `<main>` with generous padding (`p-8`).
+
+**File: `/app/(app)/dashboard/page.tsx` (Dashboard)**
+* **Description:** The user's command center.
+* **Implementation:**
+    1.  This should be a **Server Component**. Use `await getTranslations('Dashboard')` for UI text.
+    2.  Display a `<h1>` with a localized greeting.
+    3.  Create a client component, `<ProposalList>`, that uses `trpc.proposal.getAll.useQuery()` to fetch and display data.
+    4.  Render the `<ProposalList>` within a `<Suspense>` boundary.
+    5.  The `ProposalList` component should use the `shadcn/ui` `Table` to display proposals, with the `Status` column using a color-coded `Badge` component.
+
+### **Directory: `/app/(auth)/`**
+This directory group will contain the authentication pages.
+
+**File: `/app/(auth)/login/page.tsx` (Login Page)**
+* **Description:** A clean, trustworthy, and frictionless login page.
+* **Implementation:**
+    1.  A minimalist layout with a centered `shadcn/ui` `Card`.
+    2.  The `Card` should have a `CardHeader` with a localized title (`t('LoginPage.title')`).
+    3.  The `CardContent` should feature a prominent "Continue with Google" `Button`.
+    4.  Below, include the email/password `Input` fields for standard login.
+    5.  The form submission should be handled by a Server Action that calls your tRPC `auth.login` procedure.
+
